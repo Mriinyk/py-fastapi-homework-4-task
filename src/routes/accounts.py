@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
+from html import escape
 from typing import cast
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, BackgroundTasks, Depends, status, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, status, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from sqlalchemy import select, delete
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -246,6 +248,27 @@ async def activate_account(
     return MessageResponseSchema(message="User account activated successfully.")
 
 
+@router.get(
+    "/activate/",
+    response_model=MessageResponseSchema,
+    summary="Activate User Account from Email Link",
+)
+async def activate_account_from_email(
+        background_tasks: BackgroundTasks,
+        email: str = Query(...),
+        token: str = Query(...),
+        db: AsyncSession = Depends(get_db),
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+) -> MessageResponseSchema:
+    activation_data = UserActivationRequestSchema(email=email, token=token)
+    return await activate_account(
+        activation_data=activation_data,
+        background_tasks=background_tasks,
+        db=db,
+        email_sender=email_sender,
+    )
+
+
 @router.post(
     "/password-reset/request/",
     response_model=MessageResponseSchema,
@@ -304,6 +327,57 @@ async def request_password_reset_token(
     return MessageResponseSchema(
         message="If you are registered, you will receive an email with instructions."
     )
+
+
+@router.get(
+    "/reset-password/complete/",
+    response_class=HTMLResponse,
+    summary="Reset Password Page",
+)
+async def reset_password_page(
+        email: str = Query(...),
+        token: str = Query(...),
+) -> HTMLResponse:
+    safe_email = escape(email, quote=True)
+    safe_token = escape(token, quote=True)
+    html = f"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reset Password</title>
+</head>
+<body>
+  <h1>Reset Password</h1>
+  <form id="reset-form">
+    <input id="email" type="hidden" value="{safe_email}">
+    <input id="token" type="hidden" value="{safe_token}">
+    <label for="password">New password</label>
+    <input id="password" name="password" type="password" required>
+    <button type="submit">Reset password</button>
+  </form>
+  <p id="message"></p>
+  <script>
+    document.getElementById("reset-form").addEventListener("submit", async (event) => {{
+      event.preventDefault();
+      const response = await fetch("/api/v1/accounts/reset-password/complete/", {{
+        method: "POST",
+        headers: {{"Content-Type": "application/json"}},
+        body: JSON.stringify({{
+          email: document.getElementById("email").value,
+          token: document.getElementById("token").value,
+          password: document.getElementById("password").value
+        }})
+      }});
+      const data = await response.json();
+      document.getElementById("message").textContent =
+        response.ok ? data.message : (data.detail || "Unable to reset password.");
+    }});
+  </script>
+</body>
+</html>
+"""
+    return HTMLResponse(content=html)
 
 
 @router.post(

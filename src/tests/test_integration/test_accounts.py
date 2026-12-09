@@ -39,6 +39,47 @@ def test_account_action_link_encodes_plus_in_email(path):
 
 
 @pytest.mark.asyncio
+async def test_reset_password_page_collects_password(client):
+    response = await client.get(
+        "/api/v1/accounts/reset-password/complete/",
+        params={"email": "test+user@example.com", "token": "secure-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'id="password"' in response.text
+    assert "/api/v1/accounts/reset-password/complete/" in response.text
+
+
+@pytest.mark.asyncio
+async def test_activation_email_link_can_be_opened_with_get(
+        client, db_session, seed_user_groups
+):
+    email = "test+user@example.com"
+    registration = await client.post(
+        "/api/v1/accounts/register/",
+        json={"email": email, "password": "StrongPassword123!"},
+    )
+    assert registration.status_code == 201
+
+    result = await db_session.execute(
+        select(ActivationTokenModel)
+        .join(UserModel)
+        .where(UserModel.email == email)
+    )
+    activation_token = result.scalars().first()
+    assert activation_token is not None
+
+    response = await client.get(
+        "/api/v1/accounts/activate/",
+        params={"email": email, "token": activation_token.token},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "User account activated successfully."
+
+
+@pytest.mark.asyncio
 async def test_register_user_success(client, db_session, seed_user_groups):
     """
     Test successful user registration.
