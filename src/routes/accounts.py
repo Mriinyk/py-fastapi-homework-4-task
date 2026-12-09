@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import cast
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, status, HTTPException
 from sqlalchemy import select, delete
@@ -34,6 +35,11 @@ from schemas import (
 from security.interfaces import JWTAuthManagerInterface
 
 router = APIRouter()
+
+
+def _build_account_action_link(path: str, email: str, token: str) -> str:
+    query = urlencode({"email": email, "token": token})
+    return f"http://127.0.0.1{path}?{query}"
 
 
 @router.post(
@@ -129,9 +135,10 @@ async def register_user(
             detail="An error occurred during user creation."
         ) from e
     else:
-        activation_link = (
-            f"http://127.0.0.1/api/v1/accounts/activate/"
-            f"?email={new_user.email}&token={activation_token.token}"
+        activation_link = _build_account_action_link(
+            "/api/v1/accounts/activate/",
+            str(new_user.email),
+            activation_token.token,
         )
         background_tasks.add_task(
             email_sender.send_activation_email,
@@ -283,9 +290,10 @@ async def request_password_reset_token(
     db.add(reset_token)
     await db.commit()
 
-    reset_link = (
-        f"http://127.0.0.1/api/v1/accounts/reset-password/complete/"
-        f"?email={data.email}&token={reset_token.token}"
+    reset_link = _build_account_action_link(
+        "/api/v1/accounts/reset-password/complete/",
+        str(data.email),
+        reset_token.token,
     )
     background_tasks.add_task(
         email_sender.send_password_reset_email,

@@ -5,6 +5,9 @@ import pytest
 from sqlalchemy import select, delete, func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload
+from urllib.parse import parse_qs, urlparse
+
+from routes.accounts import _build_account_action_link
 
 from database import (
     UserModel,
@@ -14,6 +17,25 @@ from database import (
     UserGroupEnum,
     RefreshTokenModel
 )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/accounts/activate/",
+        "/api/v1/accounts/reset-password/complete/",
+    ],
+)
+def test_account_action_link_encodes_plus_in_email(path):
+    email = "test+user@example.com"
+    token = "secure-token"
+
+    link = _build_account_action_link(path, email, token)
+    query = parse_qs(urlparse(link).query)
+
+    assert "%2B" in link
+    assert query["email"] == [email]
+    assert query["token"] == [token]
 
 
 @pytest.mark.asyncio
