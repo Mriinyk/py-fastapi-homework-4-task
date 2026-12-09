@@ -39,9 +39,19 @@ from security.interfaces import JWTAuthManagerInterface
 router = APIRouter()
 
 
-def _build_account_action_link(path: str, email: str, token: str) -> str:
+def _build_account_action_link(
+        path: str,
+        email: str,
+        token: str,
+        api_host: str = "127.0.0.1",
+        api_port: int = 8000,
+) -> str:
     query = urlencode({"email": email, "token": token})
-    return f"http://127.0.0.1{path}?{query}"
+    return f"http://{api_host}:{api_port}{path}?{query}"
+
+
+def _build_login_link(api_host: str = "127.0.0.1", api_port: int = 8000) -> str:
+    return f"http://{api_host}:{api_port}/api/v1/accounts/login/"
 
 
 @router.post(
@@ -78,6 +88,7 @@ async def register_user(
         background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
         email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> UserRegistrationResponseSchema:
     """
     Endpoint for user registration.
@@ -141,6 +152,8 @@ async def register_user(
             "/api/v1/accounts/activate/",
             str(new_user.email),
             activation_token.token,
+            settings.API_HOST,
+            settings.API_PORT,
         )
         background_tasks.add_task(
             email_sender.send_activation_email,
@@ -186,6 +199,7 @@ async def activate_account(
         background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
         email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     """
     Endpoint to activate a user's account.
@@ -243,7 +257,7 @@ async def activate_account(
     background_tasks.add_task(
         email_sender.send_activation_complete_email,
         str(activation_data.email),
-        "http://127.0.0.1/accounts/login/",
+        _build_login_link(settings.API_HOST, settings.API_PORT),
     )
     return MessageResponseSchema(message="User account activated successfully.")
 
@@ -259,6 +273,7 @@ async def activate_account_from_email(
         token: str = Query(...),
         db: AsyncSession = Depends(get_db),
         email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     activation_data = UserActivationRequestSchema(email=email, token=token)
     return await activate_account(
@@ -266,6 +281,7 @@ async def activate_account_from_email(
         background_tasks=background_tasks,
         db=db,
         email_sender=email_sender,
+        settings=settings,
     )
 
 
@@ -284,6 +300,7 @@ async def request_password_reset_token(
         background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
         email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     """
     Endpoint to request a password reset token.
@@ -317,6 +334,8 @@ async def request_password_reset_token(
         "/api/v1/accounts/reset-password/complete/",
         str(data.email),
         reset_token.token,
+        settings.API_HOST,
+        settings.API_PORT,
     )
     background_tasks.add_task(
         email_sender.send_password_reset_email,
@@ -428,6 +447,7 @@ async def reset_password(
         background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
         email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     """
     Endpoint for resetting a user's password.
@@ -493,9 +513,54 @@ async def reset_password(
     background_tasks.add_task(
         email_sender.send_password_reset_complete_email,
         str(data.email),
-        "http://127.0.0.1/accounts/login/",
+        _build_login_link(settings.API_HOST, settings.API_PORT),
     )
     return MessageResponseSchema(message="Password reset successfully.")
+
+
+@router.get(
+    "/login/",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+async def login_page() -> HTMLResponse:
+    html = """
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Login</title>
+</head>
+<body>
+  <h1>Login</h1>
+  <form id="login-form">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required>
+    <button type="submit">Login</button>
+  </form>
+  <p id="message"></p>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const response = await fetch("/api/v1/accounts/login/", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          email: document.getElementById("email").value,
+          password: document.getElementById("password").value
+        })
+      });
+      const data = await response.json();
+      document.getElementById("message").textContent =
+        response.ok ? "Login successful." : (data.detail || "Unable to login.");
+    });
+  </script>
+</body>
+</html>
+"""
+    return HTMLResponse(content=html)
 
 
 @router.post(

@@ -93,7 +93,7 @@ async def create_user_profile(
         )
 
     try:
-        profile_data = ProfileCreateSchema(
+        profile_data = ProfileCreateSchema.as_form(
             first_name=first_name or "",
             last_name=last_name or "",
             gender=gender or "",

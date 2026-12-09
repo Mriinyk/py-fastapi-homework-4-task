@@ -19,6 +19,25 @@ class ProfileCreateSchema(BaseModel):
     info: str
     avatar: UploadFile
 
+    @classmethod
+    def as_form(
+        cls,
+        first_name: str = Form(...),
+        last_name: str = Form(...),
+        gender: str = Form(...),
+        date_of_birth: str = Form(...),
+        info: str = Form(...),
+        avatar: UploadFile = File(...),
+    ) -> "ProfileCreateSchema":
+        return cls(
+            first_name=first_name,
+            last_name=last_name,
+            gender=gender,
+            date_of_birth=date_of_birth,
+            info=info,
+            avatar=avatar,
+        )
+
     @field_validator("first_name")
     @classmethod
     def validate_first_name(cls, value: str) -> str:

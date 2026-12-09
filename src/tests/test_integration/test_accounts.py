@@ -38,6 +38,18 @@ def test_account_action_link_encodes_plus_in_email(path):
     assert query["token"] == [token]
 
 
+def test_account_action_link_uses_configured_api_address():
+    link = _build_account_action_link(
+        "/api/v1/accounts/activate/",
+        "test@example.com",
+        "secure-token",
+        api_host="api.example.com",
+        api_port=8080,
+    )
+
+    assert link.startswith("http://api.example.com:8080/api/v1/accounts/activate/")
+
+
 @pytest.mark.asyncio
 async def test_reset_password_page_collects_password(client):
     response = await client.get(
@@ -48,7 +60,12 @@ async def test_reset_password_page_collects_password(client):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert 'id="password"' in response.text
+    assert 'id="email"' in response.text
+    assert 'id="token"' in response.text
     assert "/api/v1/accounts/reset-password/complete/" in response.text
+    assert "email: document.getElementById(\"email\").value" in response.text
+    assert "token: document.getElementById(\"token\").value" in response.text
+    assert "password: document.getElementById(\"password\").value" in response.text
 
 
 @pytest.mark.asyncio
